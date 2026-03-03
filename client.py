@@ -2,7 +2,8 @@
 
 Usage:
     python client.py document.png
-    python client.py document.png markdown
+    python client.py document.pdf
+    python client.py document.pdf -t markdown
 """
 
 import base64
@@ -11,6 +12,7 @@ import sys
 from pathlib import Path
 
 import httpx
+import pymupdf
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -33,23 +35,8 @@ TASKS = {
 MODEL_NAME = "nvidia/NVIDIA-Nemotron-Parse-v1.2"
 
 
-def parse_document(image_path: str, task: str = "full") -> str:
-    if not BASE_URL:
-        print("Set NEMOTRON_URL to your Modal endpoint URL.", file=sys.stderr)
-        sys.exit(1)
-
-    with open(image_path, "rb") as f:
-        b64 = base64.b64encode(f.read()).decode()
-
-    ext = image_path.rsplit(".", 1)[-1].lower()
-    mime_map = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "tiff": "image/tiff"}
-    mime = mime_map.get(ext, "image/png")
-
-    headers: dict[str, str] = {}
-    if MODAL_KEY and MODAL_SECRET:
-        headers["Modal-Key"] = MODAL_KEY
-        headers["Modal-Secret"] = MODAL_SECRET
-
+def _parse_image(b64: str, mime: str, task: str, headers: dict[str, str]) -> str:
+    """Send a single base64-encoded image to the endpoint and return the response text."""
     resp = httpx.post(
         f"{BASE_URL}/v1/chat/completions",
         json={
@@ -70,18 +57,49 @@ def parse_document(image_path: str, task: str = "full") -> str:
             "skip_special_tokens": False,
         },
         headers=headers,
-        timeout=600,  # first request can take ~5min (cold start + model load)
+        timeout=600,
         follow_redirects=True,
     )
     resp.raise_for_status()
     return resp.json()["choices"][0]["message"]["content"]
 
 
+def parse_document(file_path: str, task: str = "full") -> str:
+    if not BASE_URL:
+        print("Set NEMOTRON_URL to your Modal endpoint URL.", file=sys.stderr)
+        sys.exit(1)
+
+    headers: dict[str, str] = {}
+    if MODAL_KEY and MODAL_SECRET:
+        headers["Modal-Key"] = MODAL_KEY
+        headers["Modal-Secret"] = MODAL_SECRET
+
+    ext = file_path.rsplit(".", 1)[-1].lower()
+
+    if ext == "pdf":
+        doc = pymupdf.open(file_path)
+        pages = []
+        for i, page in enumerate(doc):
+            pix = page.get_pixmap()
+            b64 = base64.b64encode(pix.tobytes("png")).decode()
+            print(f"  Parsing page {i + 1}/{len(doc)}...")
+            pages.append(_parse_image(b64, "image/png", task, headers))
+        doc.close()
+        return "\n\n---\n\n".join(pages)
+
+    with open(file_path, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode()
+
+    mime_map = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "tiff": "image/tiff"}
+    mime = mime_map.get(ext, "image/png")
+    return _parse_image(b64, mime, task, headers)
+
+
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Parse a document image via Nemotron Parse.")
-    parser.add_argument("image", help="Path to the input image")
+    parser.add_argument("image", help="Path to the input image or PDF")
     parser.add_argument("-o", "--output", help="Output path (default: <image>.txt)")
     parser.add_argument("-t", "--task", choices=["full", "markdown"], default="full",
                         help="Parse mode (default: full)")
