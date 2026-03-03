@@ -1,14 +1,11 @@
-# Nemotron Parse on Modal
+# Document Parsing on Modal
 
-Serverless deployment of [NVIDIA Nemotron Parse v1.2](https://huggingface.co/nvidia/NVIDIA-Nemotron-Parse-v1.2) on [Modal](https://modal.com). Serves the model via vLLM on an A10G GPU with auto-scaling, persistent weight caching, and proxy auth.
+Serverless document parsing on [Modal](https://modal.com) with two model options:
 
-Parses document images into structured output: bounding boxes, region classes (Title, Text, Table, List-item, Picture, etc.), and markdown — including LaTeX table conversion.
+- **[NVIDIA Nemotron Parse v1.2](https://huggingface.co/nvidia/NVIDIA-Nemotron-Parse-v1.2)** — bounding boxes, region classes, and markdown with LaTeX tables
+- **[FireRed-OCR-2B](https://github.com/FireRedTeam/FireRed-OCR)** — clean markdown with HTML tables, trained with GRPO to fix table structural hallucination
 
-<table><tr><td align="center"><img src="example_annotated.jpeg"></td><td>
-
-`<!-- Page-header -->` <br> **CUDA C++ Programming Guide, Release 12.8** <br><br> `<!-- Table -->` <br> `| Thread Scope | Description |` <br> `| --- | --- |` <br> `| cuda::threadscope::threadscope_thread | Only the CUDA thread which initiated... |` <br> `| cuda::threadscope::threadscope_block | All or any CUDA threads within the same... |` <br><br> `<!-- Section-header -->` <br> **5.6. Compute Capability** <br><br> `<!-- Text -->` <br> The *compute capability* of a device is represented by a version number, also sometimes called its "SM version"... <br><br> See full output: [`example.md`](example.md)
-
-</td></tr></table>
+Both models are served via vLLM on A10G GPUs with auto-scaling, persistent weight caching, and proxy auth. Accepts images (PNG, JPEG, TIFF) and PDFs.
 
 ## Setup
 
@@ -23,42 +20,82 @@ modal setup
 
 ```bash
 cp .env.example .env
-modal deploy serve.py
 ```
 
-The deploy output will print your endpoint URL. Add it to `.env` along with your Modal proxy auth credentials (generate these under **Settings > API Tokens** in the Modal dashboard):
+Deploy one or both models:
+
+```bash
+modal deploy serve.py            # Nemotron Parse
+modal deploy serve_firered.py    # FireRed-OCR
+```
+
+Each deploy prints an endpoint URL. Add them to `.env` along with your Modal proxy auth credentials (generate these under **Settings > Proxy Auth Tokens** in the Modal dashboard):
 
 ```
 NEMOTRON_URL=https://your-username--nemotron-parse-serve.modal.run
-MODAL_KEY=wk-...
-MODAL_SECRET=ws-...
+FIRERED_URL=https://your-username--firered-ocr-serve.modal.run
+MODAL_KEY=...
+MODAL_SECRET=...
 ```
 
 ## Usage
 
-Send an image to the endpoint and save the raw model output:
-
 ```bash
-python client.py example.jpeg               # -> example.txt
-python client.py example.jpeg -o output.txt  # custom output path
-python client.py example.jpeg -t markdown   # markdown only (faster, no bboxes)
+# Basic usage (Nemotron, raw output)
+python client.py document.jpeg
+
+# PDF input
+python client.py document.pdf
+
+# Choose model
+python client.py document.pdf -m firered
+
+# Formatted output (converts tables to readable markdown)
+python client.py document.pdf -m firered --format md
+
+# HTML output (styled, opens in browser)
+python client.py document.pdf -m firered --format html
+
+# Custom output path
+python client.py document.pdf -m firered --format md -o report.md
 ```
 
-Postprocess into structured JSON, markdown, and an annotated image with bounding boxes:
+### Options
 
-```bash
-python postprocessing.py example.txt example.jpeg   # -> example.json, example.md, example_annotated.jpeg
-```
+| Flag | Description |
+| --- | --- |
+| `-m`, `--model` | `nemotron` (default) or `firered` |
+| `-f`, `--format` | `md` (clean markdown) or `html` (styled HTML) |
+| `-t`, `--task` | Nemotron only: `full` (default) or `markdown` |
+| `-o`, `--output` | Output path (default: `<input>.<ext>`) |
 
-Table format options: `markdown` (default), `HTML`, `latex` (via `--table-format`)
+### Output formats
+
+| `--format` | Extension | Nemotron | FireRed |
+| --- | --- | --- | --- |
+| *(none)* | `.txt` | Raw output with coordinate tags + LaTeX tables | Raw output with HTML tables |
+| `md` | `.md` | Stripped tags, LaTeX tables → markdown pipe tables | HTML tables → markdown pipe tables |
+| `html` | `.html` | Above + styled HTML wrapper | Above + styled HTML wrapper |
+
+## Model comparison
+
+| | Nemotron Parse v1.2 | FireRed-OCR-2B |
+| --- | --- | --- |
+| Parameters | <1B | 2B |
+| Table output | LaTeX `\begin{tabular}` | HTML `<table>` |
+| Spatial grounding | Yes (bbox + classes) | No |
+| Table accuracy | Good | SOTA (GRPO-trained) |
+| Best for | Layout analysis, bbox extraction | Clean document parsing, tables |
 
 ## Files
 
-| File                  | Purpose                                             |
-| --------------------- | --------------------------------------------------- |
-| `serve.py`            | Modal app — vLLM server on A10G with proxy auth     |
-| `client.py`           | Python client for the endpoint                      |
-| `postprocessing.py`   | Bbox extraction, coordinate transform, text cleanup |
-| `latex2html.py`       | LaTeX table to HTML/markdown conversion             |
-| `Dockerfile`          | vLLM 0.14.1 base image with model dependencies      |
-| `chat_template.jinja` | Required chat template for vLLM serving             |
+| File | Purpose |
+| --- | --- |
+| `serve.py` | Modal app — Nemotron Parse via vLLM on A10G |
+| `serve_firered.py` | Modal app — FireRed-OCR via vLLM on A10G |
+| `client.py` | Unified client with model selection and formatting |
+| `Dockerfile` | vLLM 0.14.1 base image with Nemotron dependencies |
+| `Dockerfile.firered` | vLLM 0.14.1 base image for FireRed-OCR |
+| `chat_template.jinja` | Chat template for Nemotron vLLM serving |
+| `postprocessing.py` | Bbox extraction, coordinate transform, text cleanup |
+| `latex2html.py` | LaTeX table to HTML/markdown conversion |
