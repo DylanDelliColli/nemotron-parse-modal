@@ -58,7 +58,23 @@ python client.py document.pdf -m firered --format html
 
 # Custom output path
 python client.py document.pdf -m firered --format md -o report.md
+
+# Custom prompt — append extra instructions from a file
+python client.py document.pdf -m firered --format md -p prompt.txt
 ```
+
+### Custom prompts
+
+Use `-p` / `--prompt-file` to pass a text file with extra instructions that get appended to the model's base prompt. This is useful for correcting document-specific issues:
+
+```text
+# prompt.txt
+Pay close attention to merged cells in tables.
+Column headers span multiple sub-columns — preserve the hierarchy.
+Use subscript notation (e.g. CO₂) where appropriate.
+```
+
+This works best with FireRed, which uses a natural language prompt. Nemotron uses special token prompts, so custom instructions have limited effect there.
 
 ### Options
 
@@ -67,6 +83,7 @@ python client.py document.pdf -m firered --format md -o report.md
 | `-m`, `--model` | `nemotron` (default) or `firered` |
 | `-f`, `--format` | `md` (clean markdown) or `html` (styled HTML) |
 | `-t`, `--task` | Nemotron only: `full` (default) or `markdown` |
+| `-p`, `--prompt-file` | Path to a text file with extra instructions for the model |
 | `-o`, `--output` | Output path (default: `<input>.<ext>`) |
 
 ### Output formats

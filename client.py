@@ -262,15 +262,22 @@ def format_output(text: str, model: str, fmt: str | None) -> str:
 # --- API client ---
 
 
-def _parse_image(b64: str, mime: str, model_cfg: dict, task: str, headers: dict[str, str], base_url: str) -> str:
+def _parse_image(
+    b64: str, mime: str, model_cfg: dict, task: str,
+    headers: dict[str, str], base_url: str, extra_prompt: str | None = None,
+) -> str:
     """Send a single base64-encoded image to the endpoint and return the response text."""
+    prompt = model_cfg["tasks"][task]
+    if extra_prompt:
+        prompt = f"{prompt}\n\n{extra_prompt}"
+
     body = {
         "model": model_cfg["model_name"],
         "messages": [
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": model_cfg["tasks"][task]},
+                    {"type": "text", "text": prompt},
                     {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
                 ],
             }
@@ -290,7 +297,10 @@ def _parse_image(b64: str, mime: str, model_cfg: dict, task: str, headers: dict[
     return resp.json()["choices"][0]["message"]["content"]
 
 
-def parse_document(file_path: str, model: str = "nemotron", task: str | None = None) -> str:
+def parse_document(
+    file_path: str, model: str = "nemotron", task: str | None = None,
+    prompt_file: str | None = None,
+) -> str:
     model_cfg = MODELS[model]
     base_url = os.getenv(model_cfg["url_env"])
 
@@ -300,6 +310,10 @@ def parse_document(file_path: str, model: str = "nemotron", task: str | None = N
 
     if task is None:
         task = model_cfg["default_task"]
+
+    extra_prompt = None
+    if prompt_file:
+        extra_prompt = Path(prompt_file).read_text().strip()
 
     headers: dict[str, str] = {}
     if MODAL_KEY and MODAL_SECRET:
@@ -315,7 +329,7 @@ def parse_document(file_path: str, model: str = "nemotron", task: str | None = N
             pix = page.get_pixmap()
             b64 = base64.b64encode(pix.tobytes("png")).decode()
             print(f"  Parsing page {i + 1}/{len(doc)}...")
-            pages.append(_parse_image(b64, "image/png", model_cfg, task, headers, base_url))
+            pages.append(_parse_image(b64, "image/png", model_cfg, task, headers, base_url, extra_prompt))
         doc.close()
         return "\n\n---\n\n".join(pages)
 
@@ -324,7 +338,7 @@ def parse_document(file_path: str, model: str = "nemotron", task: str | None = N
 
     mime_map = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "tiff": "image/tiff"}
     mime = mime_map.get(ext, "image/png")
-    return _parse_image(b64, mime, model_cfg, task, headers, base_url)
+    return _parse_image(b64, mime, model_cfg, task, headers, base_url, extra_prompt)
 
 
 EXT_MAP = {None: ".txt", "md": ".md", "html": ".html"}
@@ -340,10 +354,11 @@ if __name__ == "__main__":
                         help="Output format: md (clean markdown) or html (styled HTML)")
     parser.add_argument("-t", "--task", choices=["full", "markdown"], default=None,
                         help="Nemotron only: parse mode (default: full)")
+    parser.add_argument("-p", "--prompt-file", help="Path to a text file with extra instructions for the model")
     parser.add_argument("-o", "--output", help="Output path (default: <image>.<ext>)")
     args = parser.parse_args()
 
-    result = parse_document(args.image, args.model, args.task)
+    result = parse_document(args.image, args.model, args.task, args.prompt_file)
     result = format_output(result, args.model, args.fmt)
 
     suffix = EXT_MAP[args.fmt]
