@@ -3,7 +3,7 @@ import re
 import sys
 from pathlib import Path
 
-from latex2html import convert_html_tables_to_markdown, latex_table_to_html
+from .formatting import convert_html_tables_to_markdown, latex_table_to_html
 
 def extract_classes_bboxes(text: str):
     _re_extract_class_bbox = re.compile(r'<x_(\d+(?:\.\d+)?)><y_(\d+(?:\.\d+)?)>(.*?)<x_(\d+(?:\.\d+)?)><y_(\d+(?:\.\d+)?)><class_([^>]+)>', re.DOTALL)

@@ -25,8 +25,8 @@ cp .env.example .env
 Deploy one or both models:
 
 ```bash
-modal deploy serve.py            # Nemotron Parse
-modal deploy serve_firered.py    # FireRed-OCR
+modal deploy models/nemotron/serve.py   # Nemotron Parse
+modal deploy models/firered/serve.py    # FireRed-OCR
 ```
 
 Each deploy prints an endpoint URL. Add them to `.env` along with your Modal proxy auth credentials (generate these under **Settings > Proxy Auth Tokens** in the Modal dashboard):
@@ -108,11 +108,12 @@ This works best with FireRed, which uses a natural language prompt. Nemotron use
 
 | File | Purpose |
 | --- | --- |
-| `serve.py` | Modal app — Nemotron Parse via vLLM on A10G |
-| `serve_firered.py` | Modal app — FireRed-OCR via vLLM on A10G |
 | `client.py` | Unified client with model selection and formatting |
-| `Dockerfile` | vLLM 0.14.1 base image with Nemotron dependencies |
-| `Dockerfile.firered` | vLLM 0.14.1 base image for FireRed-OCR |
-| `chat_template.jinja` | Chat template for Nemotron vLLM serving |
-| `postprocessing.py` | Bbox extraction, coordinate transform, text cleanup |
-| `latex2html.py` | LaTeX table to HTML/markdown conversion |
+| `models/nemotron/serve.py` | Modal app — Nemotron Parse via vLLM on A10G |
+| `models/nemotron/Dockerfile` | vLLM 0.14.1 base image with Nemotron dependencies |
+| `models/nemotron/chat_template.jinja` | Chat template for Nemotron vLLM serving |
+| `models/nemotron/formatting.py` | LaTeX table to HTML/markdown conversion + tag stripping |
+| `models/nemotron/postprocessing.py` | Bbox extraction, coordinate transform, text cleanup |
+| `models/firered/serve.py` | Modal app — FireRed-OCR via vLLM on A10G |
+| `models/firered/Dockerfile` | vLLM 0.14.1 base image for FireRed-OCR |
+| `models/firered/formatting.py` | HTML table to markdown conversion |

@@ -9,13 +9,15 @@ Usage:
 
 import base64
 import os
-import re
 import sys
 from pathlib import Path
 
 import httpx
 import pymupdf
 from dotenv import load_dotenv
+
+from models.firered.formatting import format_firered_output
+from models.nemotron.formatting import format_nemotron_output
 
 load_dotenv()
 
@@ -72,156 +74,6 @@ MODELS = {
     },
 }
 
-# --- Formatting utilities ---
-
-_TAGS_RE = re.compile(r"<x_[\d.]+>|<y_[\d.]+>|<class_[^>]+>")
-_TABULAR_RE = re.compile(r"\\begin\{tabular\}\{[^}]*\}(.*?)\\end\{tabular\}", re.DOTALL)
-_MULTICOL_RE = re.compile(r"\\multicolumn\{(\d+)\}\{[^}]*\}\{(.*?)\}")
-_MULTIROW_RE = re.compile(r"\\multirow\{(\d+)\}\{[^}]*\}\{(.*?)\}")
-_HTML_TABLE_RE = re.compile(r"<table.*?>.*?</table>", re.DOTALL)
-
-
-def strip_tags(text: str) -> str:
-    """Remove Nemotron coordinate and class tags."""
-    return _TAGS_RE.sub("", text)
-
-
-def _convert_one_table(match: re.Match) -> str:
-    """Convert a single LaTeX tabular to a markdown pipe table."""
-    body = match.group(1)
-    rows = [r.strip() for r in re.split(r"\\\\", body) if r.strip() and r.strip() != "\\hline"]
-    rows = [r.replace("\\hline", "").strip() for r in rows]
-
-    md_rows: list[list[str]] = []
-    for row in rows:
-        if not row:
-            continue
-        cells = re.split(r"(?<!\\)&", row)
-        cleaned: list[str] = []
-        for cell in cells:
-            c = cell.strip()
-            m = _MULTICOL_RE.match(c)
-            if m:
-                c = m.group(2).strip()
-            m = _MULTIROW_RE.match(c)
-            if m:
-                c = m.group(2).strip()
-            c = re.sub(r"\$([^$]*)\$", r"\1", c)
-            c = re.sub(r"\\textbf\{([^}]*)\}", r"**\1**", c)
-            c = re.sub(r"\\textit\{([^}]*)\}", r"*\1*", c)
-            c = c.replace("\\%", "%").replace("\\$", "$").replace("\\&", "&")
-            cleaned.append(c)
-        md_rows.append(cleaned)
-
-    if not md_rows:
-        return match.group(0)
-
-    ncols = max(len(r) for r in md_rows)
-    for r in md_rows:
-        while len(r) < ncols:
-            r.append("")
-
-    lines = []
-    for i, row in enumerate(md_rows):
-        lines.append("| " + " | ".join(row) + " |")
-        if i == 0:
-            lines.append("| " + " | ".join(["---"] * ncols) + " |")
-    return "\n".join(lines)
-
-
-def latex_tables_to_markdown(text: str) -> str:
-    """Replace all LaTeX tabular environments with markdown pipe tables."""
-    return _TABULAR_RE.sub(_convert_one_table, text)
-
-
-def _html_table_to_markdown(match: re.Match) -> str:
-    """Convert a single HTML table to a markdown pipe table."""
-    from bs4 import BeautifulSoup
-
-    soup = BeautifulSoup(match.group(0), "html.parser")
-    table = soup.find("table")
-    if not table:
-        return match.group(0)
-
-    rows = table.find_all("tr")
-    if not rows:
-        return match.group(0)
-
-    # Build a grid to handle rowspan/colspan
-    grid: list[list[str]] = []
-    for _ in rows:
-        grid.append([])
-
-    occupied: set[tuple[int, int]] = set()
-
-    for r_idx, row in enumerate(rows):
-        col_idx = 0
-        for cell in row.find_all(["td", "th"]):
-            while (r_idx, col_idx) in occupied:
-                col_idx += 1
-
-            for br in cell.find_all("br"):
-                br.replace_with(" ")
-            text = " ".join(cell.get_text().split())
-            text = text.replace("|", "\\|")
-
-            rowspan = int(cell.get("rowspan", 1))
-            colspan = int(cell.get("colspan", 1))
-
-            for dr in range(rowspan):
-                for dc in range(colspan):
-                    target_r = r_idx + dr
-                    target_c = col_idx + dc
-                    if target_r < len(grid):
-                        while len(grid[target_r]) <= target_c:
-                            grid[target_r].append("")
-                        if dr == 0 and dc == 0:
-                            grid[target_r][target_c] = text
-                        occupied.add((target_r, target_c))
-
-            col_idx += colspan
-
-    if not grid or not any(grid):
-        return match.group(0)
-
-    ncols = max(len(r) for r in grid) if grid else 0
-    for r in grid:
-        while len(r) < ncols:
-            r.append("")
-
-    # Merge header rows: prefer the last (most detailed) row, fill gaps from earlier rows
-    header_rows = 1
-    if len(grid) > 1:
-        for i in range(1, len(grid)):
-            cells = [c.strip() for c in grid[i]]
-            if all(c == "" or (not any(ch.isdigit() for ch in c)) for c in cells):
-                header_rows = i + 1
-            else:
-                break
-
-    if header_rows > 1:
-        merged = [""] * ncols
-        for col in range(ncols):
-            for r in reversed(range(header_rows)):
-                if r < len(grid) and col < len(grid[r]) and grid[r][col].strip():
-                    if not merged[col]:
-                        merged[col] = grid[r][col]
-        final_grid = [merged] + grid[header_rows:]
-    else:
-        final_grid = grid
-
-    lines = []
-    for i, row in enumerate(final_grid):
-        lines.append("| " + " | ".join(row) + " |")
-        if i == 0:
-            lines.append("| " + " | ".join(["---"] * ncols) + " |")
-    return "\n".join(lines)
-
-
-def html_tables_to_markdown(text: str) -> str:
-    """Replace all HTML tables with markdown pipe tables."""
-    return _HTML_TABLE_RE.sub(_html_table_to_markdown, text)
-
 
 def to_html(md_text: str) -> str:
     """Wrap markdown text in a styled HTML document."""
@@ -248,10 +100,9 @@ def format_output(text: str, model: str, fmt: str | None) -> str:
         return text
 
     if model == "nemotron":
-        text = strip_tags(text)
-        text = latex_tables_to_markdown(text)
+        text = format_nemotron_output(text)
     elif model == "firered":
-        text = html_tables_to_markdown(text)
+        text = format_firered_output(text)
 
     if fmt == "html":
         text = to_html(text)
@@ -357,6 +208,10 @@ if __name__ == "__main__":
     parser.add_argument("-p", "--prompt-file", help="Path to a text file with extra instructions for the model")
     parser.add_argument("-o", "--output", help="Output path (default: <image>.<ext>)")
     args = parser.parse_args()
+
+    if args.task and args.model != "nemotron":
+        print(f"Warning: --task is only supported with nemotron, ignoring for {args.model}.", file=sys.stderr)
+        args.task = None
 
     result = parse_document(args.image, args.model, args.task, args.prompt_file)
     result = format_output(result, args.model, args.fmt)

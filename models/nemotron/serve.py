@@ -1,11 +1,15 @@
 """Nemotron Parse v1.2 — document parsing via vLLM on Modal.
 
-Deploy:  modal deploy serve.py
-Dev:     modal serve serve.py
-Test:    modal run serve.py
+Deploy:  modal deploy models/nemotron/serve.py
+Dev:     modal serve models/nemotron/serve.py
+Test:    modal run models/nemotron/serve.py
 """
 
+from pathlib import Path
+
 import modal
+
+_DIR = Path(__file__).resolve().parent
 
 MODEL_NAME = "nvidia/NVIDIA-Nemotron-Parse-v1.2"
 VLLM_PORT = 8000
@@ -14,7 +18,7 @@ CHAT_TEMPLATE_PATH = "/chat_template.jinja"
 
 # --- Container image (vLLM 0.14.1 with Nemotron Parse support) ---
 vllm_image = (
-    modal.Image.from_dockerfile("Dockerfile")
+    modal.Image.from_dockerfile(str(_DIR / "Dockerfile"))
     .entrypoint([])
     .run_commands(
         # Modal's setup downgrades typing_extensions & protobuf — fix them
@@ -23,7 +27,7 @@ vllm_image = (
         "python3 -c \"import typing_extensions; print(typing_extensions.__file__)\"",
     )
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "1"})
-    .add_local_file("chat_template.jinja", CHAT_TEMPLATE_PATH)
+    .add_local_file(str(_DIR / "chat_template.jinja"), CHAT_TEMPLATE_PATH)
 )
 
 # --- Persistent volumes (model weights + compilation cache) ---

@@ -1,11 +1,15 @@
 """FireRed-OCR-2B — document parsing via vLLM on Modal.
 
-Deploy:  modal deploy serve_firered.py
-Dev:     modal serve serve_firered.py
-Test:    modal run serve_firered.py
+Deploy:  modal deploy models/firered/serve.py
+Dev:     modal serve models/firered/serve.py
+Test:    modal run models/firered/serve.py
 """
 
+from pathlib import Path
+
 import modal
+
+_DIR = Path(__file__).resolve().parent
 
 MODEL_NAME = "FireRedTeam/FireRed-OCR"
 VLLM_PORT = 8000
@@ -13,7 +17,7 @@ MINUTES = 60
 
 # --- Container image (vLLM 0.14.1, Qwen3-VL natively supported) ---
 vllm_image = (
-    modal.Image.from_dockerfile("Dockerfile.firered")
+    modal.Image.from_dockerfile(str(_DIR / "Dockerfile"))
     .entrypoint([])
     .run_commands(
         # Modal's setup downgrades typing_extensions & protobuf — fix them

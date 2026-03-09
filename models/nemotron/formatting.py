@@ -1,6 +1,8 @@
 import re
 from bs4 import BeautifulSoup
 
+_TAGS_RE = re.compile(r"<x_[\d.]+>|<y_[\d.]+>|<class_[^>]+>")
+
 def skip_whitespace(text, i):
     """Advance index i past any whitespace."""
     while i < len(text) and text[i].isspace():
@@ -341,3 +343,16 @@ def convert_html_tables_to_markdown(html_content):
         table.replace_with(replacement)
 
     return str(soup)
+
+
+def strip_tags(text: str) -> str:
+    """Remove Nemotron coordinate and class tags."""
+    return _TAGS_RE.sub("", text)
+
+
+def format_nemotron_output(text: str) -> str:
+    """Full Nemotron formatting pipeline: strip tags -> LaTeX->HTML -> HTML->markdown."""
+    text = strip_tags(text)
+    text = latex_table_to_html(text)
+    text = convert_html_tables_to_markdown(text)
+    return text
