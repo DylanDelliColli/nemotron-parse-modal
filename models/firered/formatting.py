@@ -64,7 +64,7 @@ def _html_table_to_markdown(match: re.Match) -> str:
         lines.append("| " + " | ".join(row) + " |")
         if i == 0:
             lines.append("| " + " | ".join(["---"] * ncols) + " |")
-    return "\n".join(lines)
+    return "\n" + "\n".join(lines) + "\n"
 
 
 def html_tables_to_markdown(text: str) -> str:
